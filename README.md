@@ -1,115 +1,87 @@
 # DeepSeek E-Ink
 
-An [LSPosed](https://github.com/LSPosed/LSPosed) module (libxposed API 102) that
-adapts the **DeepSeek** Android app (`com.deepseek.chat`) for **e-ink tablets** —
-turning its low-contrast, color-and-shadow UI into a clean high-contrast
-black-and-white interface, collapsing the verbose chain-of-thought block, and
-adding volume-key paging.
+> 🤖 **本项目由 [GLM-5.2](https://chatglm.cn)（智谱 AI）编写**，通过 Claude Code 交互驱动完成。完整开发过程见 commit 历史。
 
-Built for, and tested on, a **Boox N10ProIII** (Android 14) against **DeepSeek
-2.2.2** (version code 233). The obfuscated class signatures are pinned to that
-version; the monochrome and volume-key hooks are more generic.
+一个 [LSPosed](https://github.com/LSPosed/LSPosed) 模块（libxposed API 102），把 **DeepSeek** 安卓客户端（`com.deepseek.chat`）适配到 **墨水屏平板** 上——把低对比度、带颜色和阴影的界面改成干净的黑白高对比界面，默认折叠冗长的思考过程（CoT），并用音量键翻页。
 
-> **Note:** This module was written by **GLM-5.2** (Zhipu AI), driven
-> interactively through Claude Code. See the commit history for the full
-> development trace.
+为 **汉王 N10Pro3**（Android 14）开发，针对 **DeepSeek 2.2.2**（version code 233）测试。混淆类签名锁定该版本；单色化和音量键 hook 较通用。
 
-## Why
+## 为什么需要
 
-DeepSeek's app is designed for color LCD/OLED screens: tinted backgrounds, soft
-shadows, blue accents, and a streaming chain-of-thought that constantly scrolls
-the viewport. On an e-ink panel all of that becomes low-contrast flicker — hard
-to read, and the incessant reflow during streaming is especially unpleasant on
-a slow-refresh display. This module rewrites the rendering to suit e-ink:
+DeepSeek 的界面是给彩色 LCD/OLED 屏设计的：带色调的背景、柔和阴影、蓝色高亮，还有流式输出时不断滚动屏幕的思考过程。在墨水屏上，这些全部变成低对比度的残影——难读，流式输出时不断重排尤其难受（墨水屏刷新慢）。本模块把渲染改成适合墨水屏的样式：
 
-- **Pure black & white UI.** Every paint color is quantized to black or white by
-  luminance; large filled containers become white surfaces with a thin black
-  outline; all strokes are forced black. Bitmap content (images, avatars) is
-  left untouched.
-- **No shadows.** Paint shadow layers, blur mask filters, View/RenderNode
-  elevation, ambient/spot shadow colors, and Compose's `SimpleDropShadow`
-  painter are all neutralized — shadows read as smudges on e-ink.
-- **Chain-of-thought collapsed by default.** DeepSeek's "deep thinking" reasoning
-  block streams inline and dominates the screen. The module forces it collapsed
-  (showing just the "已思考（用时 N 秒）" header); tap to expand if you want to
-  read it. Deep thinking itself still runs.
-- **Volume-key paging.** Volume down/up dispatch a swipe gesture that pages
-  down/up by one screen, instead of the default volume behavior.
+- **纯黑白界面。** 每个 paint 颜色按亮度量化为黑或白；大块填充容器变成白底加细黑描边；所有描边强制黑色。位图内容（图片、头像）保持不变。
+- **无阴影。** Paint 阴影层、模糊蒙版、View/RenderNode elevation、ambient/spot 阴影色，以及 Compose 的 `SimpleDropShadow` painter 全部禁用——阴影在墨水屏上就是污渍。
+- **思考过程默认折叠。** DeepSeek 的"深度思考"推理过程会内联流式输出并占满屏幕。本模块强制它折叠（只显示"已思考（用时 N 秒）"标题），想看时点一下展开。深度思考本身照常运行。
+- **音量键翻页。** 音量下/上键派发一次滑动手势，按一屏翻页，替代默认音量行为。
 
-## Screenshots
+## 截图
 
-| Home | Chat (CoT collapsed) |
+| 首页 | 对话（CoT 已折叠） |
 |------|----------------------|
-| ![home](docs/screenshots/01-home.png) | ![chat](docs/screenshots/02-cot-collapsed.png) |
+| ![首页](docs/screenshots/01-home.png) | ![对话](docs/screenshots/02-cot-collapsed.png) |
 
-## How it works
+## 原理
 
-The app is Jetpack Compose (its `AndroidCanvas`, `AndroidPaint` wrappers and the
-`f34` color-conversion helper are hooked directly), so the hooks intercept paint
-setup and draw calls rather than theme resources.
+App 是 Jetpack Compose 写的（直接 hook 了它的 `AndroidCanvas`、`AndroidPaint` 包装类和 `f34` 颜色转换工具），所以 hook 拦截的是 paint 设置和绘制调用，而非主题资源。
 
-| File | Responsibility |
-|------|----------------|
-| `HookEntry.java` | Module entry point; lifecycle, light window, volume-key hook. |
-| `MonochromeRenderer.java` | Paint color quantization, STROKE-force-black, large-fill outlining, shadow/elevation disabling, Compose drop-shadow painter disabling. |
-| `ThinkingCollapse.java` | Hooks `h00.f` (the thinking-block expand-state getter, which reads `uo.e` — a Compose `SnapshotStateMap` with inverted semantics where `false` = expanded) to force the collapsed state. |
-| `PageScroller.java` | Synthesizes a swipe gesture for volume-key paging. |
-| `StreamPager.java` | Reserved seam. DeepSeek's streaming auto-follow is measure-driven (`firstVisibleItemOffset` grows as the answer item grows, with no scroll API to intercept); the per-token creep is addressed by collapsing the CoT block rather than throttling the list. |
+| 文件 | 职责 |
+|------|------|
+| `HookEntry.java` | 模块入口；生命周期、亮色窗口、音量键 hook。 |
+| `MonochromeRenderer.java` | paint 颜色量化、描边强制黑色、大块填充补边、阴影/elevation 禁用、Compose drop-shadow painter 禁用。 |
+| `ThinkingCollapse.java` | hook `h00.f`（思考块展开状态 getter，读取 `uo.e`——一个 Compose `SnapshotStateMap`，语义反转：`false` = 展开），强制返回折叠态。 |
+| `PageScroller.java` | 为音量键翻页合成滑动手势。 |
+| `StreamPager.java` | 预留接口。DeepSeek 的流式自动跟随是 measure 驱动的（回答 item 增高时 `firstVisibleItemOffset` 递增，没有 scroll API 可拦截）；逐 token 的蠕动靠折叠 CoT 解决，而非节流列表。 |
 
-### Obfuscated class map (DeepSeek 2.2.2)
+### 混淆类映射（DeepSeek 2.2.2）
 
-| Obfuscated | Meaning |
+| 混淆名 | 含义 |
 |------------|---------|
-| `hb` | Compose `AndroidCanvas` (backing `Canvas` in field `a`) |
-| `qe` | Compose `AndroidPaint` (backing `Paint` in field `b`) |
-| `ye` | Compose `AndroidPath` (backing `Path` in field `a`) |
-| `f34` | Compose color conversions (`Z(ColorLong)` → ARGB) |
+| `hb` | Compose `AndroidCanvas`（底层 `Canvas` 在字段 `a`） |
+| `qe` | Compose `AndroidPaint`（底层 `Paint` 在字段 `b`） |
+| `ye` | Compose `AndroidPath`（底层 `Path` 在字段 `a`） |
+| `f34` | Compose 颜色转换（`Z(ColorLong)` → ARGB） |
 | `pq4` | `LazyListState` |
-| `h00` | Thinking-block expand-state getter |
-| `uo` | Chat message view-state (`uo.e` = expand-state map) |
+| `h00` | 思考块展开状态 getter |
+| `uo` | 聊天消息 view-state（`uo.e` = 展开状态 map） |
 | `mn2` | Compose drop-shadow painter |
 
-## Requirements
+## 环境要求
 
-- A rooted device with **LSPosed** (or Xposed) framework installed.
-- **DeepSeek 2.2.2** (the hooks match this version's obfuscated names).
-- An e-ink or any Android 8.0+ (minSdk 23) device.
+- 已 root 并装有 **LSPosed**（或 Xposed）框架的设备。
+- **DeepSeek 2.2.2**（hook 匹配该版本的混淆名）。
+- 墨水屏或任何 Android 8.0+（minSdk 23）设备。
 
-## Build
+## 构建
 
-Gradle 8.9, Android SDK 35 (compileSdk), Java 17:
+Gradle 8.9，Android SDK 35（compileSdk），Java 17：
 
 ```bash
 export ANDROID_HOME=/path/to/Android/Sdk
 gradle :app:assembleDebug
 ```
 
-The debug APK is output to `app/build/outputs/apk/debug/app-debug.apk`.
+debug APK 输出到 `app/build/outputs/apk/debug/app-debug.apk`。
 
-## Install
+## 安装
 
-1. Install the APK: `adb install -r app-debug.apk`
-2. Open LSPosed Manager, enable the **DeepSeek E-Ink** module, and scope it to
-   `com.deepseek.chat`.
-3. Force-stop and reopen DeepSeek:
+1. 安装 APK：`adb install -r app-debug.apk`
+2. 打开 LSPosed Manager，启用 **DeepSeek E-Ink** 模块，作用域勾选 `com.deepseek.chat`。
+3. 强制停止并重开 DeepSeek：
    `adb shell am force-stop com.deepseek.chat && adb shell am start -n com.deepseek.chat/.MainActivity`
 
-Check the logcat tag `DeepSeekEInk` to confirm the hooks loaded:
+用 logcat 标签 `DeepSeekEInk` 确认 hook 已加载：
 
 ```bash
 adb logcat -s LSPosedFramework | grep DeepSeekEInk
 ```
 
-## Status & caveats
+## 状态与说明
 
-- Verified working on the N10ProIII: monochrome rendering, shadow removal, CoT
-  collapsed by default, volume-key paging.
-- The CoT-collapse hook is blunt: it forces the collapsed state on every
-  recompose, so a manually-expanded block will collapse again on the next
-  recomposition. Acceptable for e-ink (you rarely want it expanded), but noted.
-- Obfuscated class names break on DeepSeek version changes; re-map them from a
-  fresh decompile if you update the app.
+- 在汉王 N10Pro3 上验证可用：单色渲染、阴影消除、CoT 默认折叠、音量键翻页。
+- CoT 折叠 hook 是粗暴的：每次 recompose 都强制折叠，所以手动展开后下次 recompose 会再折回去。墨水屏上基本不需要展开，可接受，但特此说明。
+- 混淆类名会随 DeepSeek 版本更新失效；升级 app 后需重新反编译并重新映射。
 
-## License
+## 许可证
 
-MIT — see [LICENSE](LICENSE).
+MIT——见 [LICENSE](LICENSE)。

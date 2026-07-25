@@ -38,6 +38,7 @@ public final class HookEntry extends XposedModule {
         ClassLoader classLoader = param.getClassLoader();
         MonochromeRenderer.install(this, classLoader);
         StreamPager.install(this, classLoader);
+        ThinkingCollapse.install(this, classLoader);
         hookActivityLifecycle(classLoader);
         hookVolumeKeys();
     }

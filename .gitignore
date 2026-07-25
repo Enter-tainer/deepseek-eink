@@ -33,3 +33,16 @@ module-inspect/
 # Screenshots and test artifacts (root level only; res images stay tracked)
 /*.png
 /*.jpg
+
+# UI hierarchy dumps and cropped screenshots from device testing
+ui*.xml
+crop-*.png
+v-*.png
+va-*.png
+vt-*.png
+verify-*.png
+hooked-*.png
+lsposed-*.png
+stream-*.png
+baseline.png
+final-*.png

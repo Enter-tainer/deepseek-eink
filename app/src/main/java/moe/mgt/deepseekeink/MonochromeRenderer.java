@@ -83,10 +83,76 @@ final class MonochromeRenderer {
                         >= threshold * threshold;
                 boolean fullCanvas = bounds.width() >= canvas.getWidth() * 0.9f
                         && bounds.height() >= canvas.getHeight() * 0.9f;
-                if (!large || fullCanvas) {
+                // The Compose input field at the bottom draws its background as a
+                // wide fill but no stroke, so it has no visible border. Force a
+                // black outline on any wide fill sitting in the bottom input band.
+                boolean inputBand = bounds.top >= canvas.getHeight() * 0.70f
+                        && bounds.width() >= canvas.getWidth() * 0.70f;
+                // Skip the top band: the thinking-process header and other
+                // title strips live there and should not get an auto-outline.
+                boolean topBand = bounds.top < canvas.getHeight() * 0.25f;
+                boolean outline = (!topBand && large && !fullCanvas) || inputBand;
+                if (!outline) {
                     return chain.proceed();
                 }
 
+                PaintState state = new PaintState(paint);
+                Method method = (Method) chain.getExecutable();
+                method.setAccessible(true);
+                internalDraw.set(Boolean.TRUE);
+                try {
+                    Object result = chain.proceed();
+                    paint.setShader(null);
+                    paint.setStyle(Paint.Style.STROKE);
+                    paint.setColor(Color.BLACK);
+                    paint.setAlpha(255);
+                    paint.setStrokeWidth(Math.max(1.0f, density));
+                    method.invoke(chain.getThisObject(), args);
+                    return result;
+                } finally {
+                    state.restore();
+                    internalDraw.set(Boolean.FALSE);
+                }
+            });
+
+            // k = drawRect(left, top, right, bottom, paint): plain (non-rounded)
+            // fills. Same input-band outline treatment as g.
+            module.hookAllMethods(androidCanvas, "k", chain -> {
+                if (internalDraw.get()) {
+                    return chain.proceed();
+                }
+                Object[] args = chain.getArgs().toArray();
+                Object paintWrapper = args.length == 0 ? null : args[args.length - 1];
+                Object paintValue = paintWrapper == null ? null : backingPaint.get(paintWrapper);
+                Object canvasValue = backingCanvas.get(chain.getThisObject());
+                if (!(paintValue instanceof Paint)
+                        || !(canvasValue instanceof Canvas)
+                        || args.length < 4
+                        || !(args[0] instanceof Float)) {
+                    return chain.proceed();
+                }
+                Paint paint = (Paint) paintValue;
+                Canvas canvas = (Canvas) canvasValue;
+                RectF bounds = new RectF(
+                        (Float) args[0], (Float) args[1],
+                        (Float) args[2], (Float) args[3]);
+                float density = android.content.res.Resources.getSystem()
+                        .getDisplayMetrics().density;
+                if (paint.getStyle() == Paint.Style.STROKE) {
+                    return drawBlackStroke(chain, paint, density);
+                }
+                float threshold = LARGE_SHAPE_DP * density;
+                boolean large = bounds.width() * bounds.height()
+                        >= threshold * threshold;
+                boolean fullCanvas = bounds.width() >= canvas.getWidth() * 0.9f
+                        && bounds.height() >= canvas.getHeight() * 0.9f;
+                boolean inputBand = bounds.top >= canvas.getHeight() * 0.70f
+                        && bounds.width() >= canvas.getWidth() * 0.70f;
+                boolean topBand = bounds.top < canvas.getHeight() * 0.25f;
+                boolean outline = (!topBand && large && !fullCanvas) || inputBand;
+                if (!outline) {
+                    return chain.proceed();
+                }
                 PaintState state = new PaintState(paint);
                 Method method = (Method) chain.getExecutable();
                 method.setAccessible(true);
@@ -137,7 +203,10 @@ final class MonochromeRenderer {
                         >= threshold * threshold;
                 boolean fullCanvas = bounds.width() >= canvas.getWidth() * 0.9f
                         && bounds.height() >= canvas.getHeight() * 0.9f;
-                if (!large || fullCanvas) {
+                // Skip the top band so the thinking-process header (and other
+                // title strips near the top) does not get an auto-outline.
+                boolean topBand = bounds.top < canvas.getHeight() * 0.25f;
+                if (!large || fullCanvas || topBand) {
                     return chain.proceed();
                 }
 
@@ -421,7 +490,8 @@ final class MonochromeRenderer {
             boolean fullCanvas = bounds.width() >= canvas.getWidth() * 0.9f
                     && bounds.height() >= canvas.getHeight() * 0.9f;
             boolean whiteFill = fill && large;
-            boolean addBorder = whiteFill && !fullCanvas;
+            boolean topBand = bounds.top < canvas.getHeight() * 0.25f;
+            boolean addBorder = whiteFill && !fullCanvas && !topBand;
 
             internalDraw.set(Boolean.TRUE);
             try {

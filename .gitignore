@@ -1,0 +1,35 @@
+# Gradle
+.gradle/
+gradle-app.setting
+!gradle-wrapper.jar
+
+# Build outputs
+app/build/
+build/
+*.ap_
+*.dex
+
+# Local SDK path
+local.properties
+
+# IDE
+.idea/
+*.iml
+*.ipr
+*.iws
+.vscode/
+
+# Android CLI tool local state
+.android-cli-home/
+
+# Decompiled / derived sources from the target app and LSPosed manager
+# (not our code, large, regenerated on demand)
+decompiled/
+module-inspect/
+
+# Binary APKs (target app, manager, build output)
+*.apk
+
+# Screenshots and test artifacts (root level only; res images stay tracked)
+/*.png
+/*.jpg
